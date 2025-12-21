@@ -9,21 +9,20 @@ import { Card, CardHeader, CardContent, CardTitle, CardDescription, CardFooter }
 import { toast } from 'sonner';
 
 export default function Login() {
-    const [userId, setUserId] = useState('');
+    const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const navigate = useNavigate();
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!userId || !password) {
-            toast.error('Please enter User ID and Password');
+        if (!email || !password) {
+            toast.error('Please enter Email and Password');
             return;
         }
 
         setIsLoading(true);
         try {
-            const email = `${userId}@dailyworker.app`;
             const { error } = await supabase.auth.signInWithPassword({
                 email,
                 password,
@@ -46,17 +45,18 @@ export default function Login() {
             <Card className="w-full max-w-md">
                 <CardHeader>
                     <CardTitle>Supervisor Login</CardTitle>
-                    <CardDescription>Enter your User ID and Password to continue.</CardDescription>
+                    <CardDescription>Enter your Email and Password to continue.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <form onSubmit={handleLogin} className="space-y-4">
                         <div className="space-y-2">
-                            <Label htmlFor="userId">User ID</Label>
+                            <Label htmlFor="email">Email</Label>
                             <Input
-                                id="userId"
-                                placeholder="e.g. supervisor1"
-                                value={userId}
-                                onChange={(e) => setUserId(e.target.value)}
+                                id="email"
+                                type="email"
+                                placeholder="name@example.com"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
                                 autoCapitalize="none"
                             />
                         </div>

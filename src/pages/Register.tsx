@@ -9,7 +9,7 @@ import { Card, CardHeader, CardContent, CardTitle, CardDescription, CardFooter }
 import { toast } from 'sonner';
 
 export default function Register() {
-    const [userId, setUserId] = useState('');
+    const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -17,7 +17,7 @@ export default function Register() {
 
     const handleRegister = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!userId || !password) {
+        if (!email || !password) {
             toast.error('Please fill in all fields');
             return;
         }
@@ -32,61 +32,40 @@ export default function Register() {
 
         setIsLoading(true);
         try {
-            const email = `${userId}@dailyworker.app`;
-
-            // 1. Sign Up (or detect existing)
-            const { data: signUpData, error: authError } = await supabase.auth.signUp({
+            // 1. Sign Up with Real Email
+            const { data: authData, error: authError } = await supabase.auth.signUp({
                 email,
                 password,
             });
 
-            if (authError) {
-                // If user exists, ignore and try login
-                if (authError.message.includes('already registered') || authError.status === 422) {
-                    console.log("User exists, proceeding to login...");
-                } else {
-                    throw authError;
-                }
+            if (authError) throw authError;
+
+            // 2. Handle Success
+            // With "Confirm Email" ON, authData.session will be null, and we need to tell user to verify.
+            if (authData.user && !authData.session) {
+                toast.success('Registration successful! Please check your email to verify your account.', { duration: 8000 });
+
+                // Create profile now? No, usually trigger on DB or create after first login.
+                // But we can try to insert now if RLS allows 'anon' upsert? likely not.
+                // We will defer profile creation to the first Login (handled in Login.tsx or AuthContext or Trigger).
+                // Or we can rely on Supabase Trigger to create profile (best practice).
+                // For now, we just redirect to Login.
+
+                navigate('/login');
+            } else if (authData.session) {
+                // If they somehow got in (Confirm Email OFF), create profile and enter.
+                const { error: dbError } = await supabase
+                    .from('supervisors')
+                    .upsert({
+                        id: authData.user.id,
+                        username: email.split('@')[0], // Use part of email as username
+                        device_id: `auth_${authData.user.id}_${crypto.randomUUID()}`
+                    }, { onConflict: 'id', ignoreDuplicates: true });
+
+                if (dbError) console.error(dbError);
+                toast.success("Welcome!");
+                navigate('/');
             }
-
-            // 2. Force Login (Get Session)
-            // Even if signUp was successful, if "Confirm Email" is technically on, session might be null.
-            // But we know the user exists now (or was just created).
-            // We TRY to login to see if we can get a token.
-            const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({
-                email,
-                password,
-            });
-
-            if (loginError) {
-                // If login fails, catch specific "Email not confirmed" error
-                if (loginError.message.includes("Email not confirmed")) {
-                    toast.error("Supabase is blocking login. You MUST disable 'Confirm Email' in Supabase Dashboard -> Auth -> Providers -> Email.");
-                    throw new Error("Email confirmation still enabled in Supabase.");
-                }
-                throw loginError;
-            }
-
-            if (loginError) throw loginError;
-            if (!loginData.session) throw new Error("No session created. Disable Email Confirmation in Supabase.");
-
-            // 3. Create Supervisor Profile (Upsert to be safe)
-            const { error: dbError } = await supabase
-                .from('supervisors')
-                .upsert({
-                    id: loginData.user.id,
-                    username: userId,
-                    device_id: `auth_${userId}_${crypto.randomUUID()}`
-                }, { onConflict: 'id', ignoreDuplicates: true });
-
-            if (dbError) {
-                console.error("Profile error:", dbError);
-                toast.error("Account created but profile failed: " + dbError.message);
-            } else {
-                toast.success('Registration successful!');
-            }
-
-            navigate('/');
 
         } catch (error: any) {
             toast.error(error.message || 'Error registering');
@@ -99,18 +78,19 @@ export default function Register() {
         <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
             <Card className="w-full max-w-md">
                 <CardHeader>
-                    <CardTitle>Create Supervisor Account</CardTitle>
-                    <CardDescription>Enter a User ID and Password to manage your workers.</CardDescription>
+                    <CardTitle>Create Account</CardTitle>
+                    <CardDescription>Register with your email to manage workers.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <form onSubmit={handleRegister} className="space-y-4">
                         <div className="space-y-2">
-                            <Label htmlFor="userId">User ID</Label>
+                            <Label htmlFor="email">Email Address</Label>
                             <Input
-                                id="userId"
-                                placeholder="e.g. supervisor1"
-                                value={userId}
-                                onChange={(e) => setUserId(e.target.value)}
+                                id="email"
+                                type="email"
+                                placeholder="name@example.com"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
                                 autoCapitalize="none"
                             />
                         </div>
@@ -133,7 +113,7 @@ export default function Register() {
                             />
                         </div>
                         <Button type="submit" className="w-full" disabled={isLoading}>
-                            {isLoading ? 'Creating Account...' : 'Register'}
+                            {isLoading ? 'Sending Verification...' : 'Register'}
                         </Button>
                     </form>
                 </CardContent>
