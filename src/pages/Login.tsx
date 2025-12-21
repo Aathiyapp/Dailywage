@@ -30,6 +30,20 @@ export default function Login() {
 
             if (error) throw error;
 
+            // Ensure profile exists!
+            const { data: { user } } = await supabase.auth.getUser();
+            if (user) {
+                const { error: dbError } = await supabase
+                    .from('supervisors')
+                    .upsert({
+                        id: user.id,
+                        username: email.split('@')[0],
+                        device_id: `auth_${user.id}_${crypto.randomUUID()}`
+                    }, { onConflict: 'id', ignoreDuplicates: true });
+
+                if (dbError) console.error("Profile upsert fail:", dbError);
+            }
+
             toast.success('Logged in successfully');
             navigate('/');
         } catch (error: any) {
