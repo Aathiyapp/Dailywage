@@ -86,6 +86,51 @@ export default function Login() {
                         <Button type="submit" className="w-full" disabled={isLoading}>
                             {isLoading ? 'Logging in...' : 'Login'}
                         </Button>
+
+                        <div className="relative">
+                            <div className="absolute inset-0 flex items-center">
+                                <span className="w-full border-t" />
+                            </div>
+                            <div className="relative flex justify-center text-xs uppercase">
+                                <span className="bg-background px-2 text-muted-foreground">Or</span>
+                            </div>
+                        </div>
+
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full"
+                            onClick={async () => {
+                                setIsLoading(true);
+                                try {
+                                    // Guest Login Hack: 
+                                    // 1. Create a "Guest" session fake or real anonymous?
+                                    // Supabase Anon Auth is tricky to set up.
+                                    // Instead, we will Mock the AuthContext if possible, OR
+                                    // we simply Log In with a hardcoded "Demo" account if available?
+                                    // No, let's try Anonymous Sign In if enabled.
+
+                                    const { data, error } = await supabase.auth.signInAnonymously();
+
+                                    if (error) {
+                                        // Fallback: If Anon auth is off, we can't really bypass Supabase RLS.
+                                        // Unless we use local-only mode.
+                                        // We'll throw error for now advising to enable Anon auth.
+                                        console.error(error);
+                                        toast.error("Enable 'Anonymous Sign-ins' in Supabase to use Guest mode.");
+                                    } else {
+                                        toast.success("Logged in as Guest");
+                                        navigate('/');
+                                    }
+                                } catch (e) {
+                                    toast.error("Guest login failed");
+                                } finally {
+                                    setIsLoading(false);
+                                }
+                            }}
+                        >
+                            Continue as Guest
+                        </Button>
                     </form>
                 </CardContent>
                 <CardFooter className="flex justify-center">
