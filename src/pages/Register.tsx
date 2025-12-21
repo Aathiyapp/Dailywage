@@ -35,26 +35,37 @@ export default function Register() {
             const email = `${userId}@dailyworker.app`;
 
             // 1. Sign Up (or detect existing)
-            const { error: authError } = await supabase.auth.signUp({
+            const { data: signUpData, error: authError } = await supabase.auth.signUp({
                 email,
                 password,
             });
 
             if (authError) {
-                // Check if user exists but just needs login
+                // If user exists, ignore and try login
                 if (authError.message.includes('already registered') || authError.status === 422) {
-                    // fall through to login
                     console.log("User exists, proceeding to login...");
                 } else {
-                    throw authError; // Real error
+                    throw authError;
                 }
             }
 
             // 2. Force Login (Get Session)
+            // Even if signUp was successful, if "Confirm Email" is technically on, session might be null.
+            // But we know the user exists now (or was just created).
+            // We TRY to login to see if we can get a token.
             const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({
                 email,
                 password,
             });
+
+            if (loginError) {
+                // If login fails, catch specific "Email not confirmed" error
+                if (loginError.message.includes("Email not confirmed")) {
+                    toast.error("Supabase is blocking login. You MUST disable 'Confirm Email' in Supabase Dashboard -> Auth -> Providers -> Email.");
+                    throw new Error("Email confirmation still enabled in Supabase.");
+                }
+                throw loginError;
+            }
 
             if (loginError) throw loginError;
             if (!loginData.session) throw new Error("No session created. Disable Email Confirmation in Supabase.");
