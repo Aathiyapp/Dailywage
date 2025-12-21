@@ -32,42 +32,51 @@ export default function Register() {
 
         setIsLoading(true);
         try {
-            // 1. Sign up with Supabase Auth
-            // specific domain for this app to allow "username" login
             const email = `${userId}@dailyworker.app`;
 
-            const { data: authData, error: authError } = await supabase.auth.signUp({
+            // 1. Sign Up (or detect existing)
+            const { error: authError } = await supabase.auth.signUp({
                 email,
                 password,
             });
 
-            if (authError) throw authError;
-
-            if (authData.user) {
-                // 2. Create supervisor record
-                const { error: dbError } = await supabase
-                    .from('supervisors')
-                    .insert({
-                        id: authData.user.id,
-                        device_id: `auth_${userId}_${crypto.randomUUID()}`,
-                        username: userId
-                    });
-
-                if (dbError) {
-                    console.error('Error creating supervisor profile:', dbError);
-                    if (dbError.code === 'PGRST204') {
-                        toast.warning('Account created, but database needs a reload. Please contact admin.');
-                    }
-                }
-
-                if (authData.session) {
-                    toast.success('Registration successful! Please login.');
-                    navigate('/');
+            if (authError) {
+                // Check if user exists but just needs login
+                if (authError.message.includes('already registered') || authError.status === 422) {
+                    // fall through to login
+                    console.log("User exists, proceeding to login...");
                 } else {
-                    toast.info('Registration successful! If login fails, check "Confirm Email" setting.', { duration: 6000 });
-                    navigate('/login');
+                    throw authError; // Real error
                 }
             }
+
+            // 2. Force Login (Get Session)
+            const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({
+                email,
+                password,
+            });
+
+            if (loginError) throw loginError;
+            if (!loginData.session) throw new Error("No session created. Disable Email Confirmation in Supabase.");
+
+            // 3. Create Supervisor Profile (Upsert to be safe)
+            const { error: dbError } = await supabase
+                .from('supervisors')
+                .upsert({
+                    id: loginData.user.id,
+                    username: userId,
+                    device_id: `auth_${userId}_${crypto.randomUUID()}`
+                }, { onConflict: 'id', ignoreDuplicates: true });
+
+            if (dbError) {
+                console.error("Profile error:", dbError);
+                toast.error("Account created but profile failed: " + dbError.message);
+            } else {
+                toast.success('Registration successful!');
+            }
+
+            navigate('/');
+
         } catch (error: any) {
             toast.error(error.message || 'Error registering');
         } finally {
