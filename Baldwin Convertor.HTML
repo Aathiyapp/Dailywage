@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CRMG Dashboard - Excel to JS Converter (v2)</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0f172a; color: #e2e8f0;
+    min-height: 100vh; padding: 24px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { color: #60a5fa; font-size: 24px; margin-bottom: 4px; }
+  .subtitle { color: #94a3b8; font-size: 13px; margin-bottom: 24px; }
+  .card {
+    background: #1e293b; border: 1px solid #334155;
+    border-radius: 10px; padding: 20px; margin-bottom: 16px;
+  }
+  .drop {
+    border: 2px dashed #475569; border-radius: 10px;
+    padding: 48px 20px; text-align: center; cursor: pointer;
+    transition: all .2s; background: #1e293b;
+  }
+  .drop:hover, .drop.hover { border-color: #60a5fa; background: #1e3a5f; }
+  .drop h2 { font-size: 18px; color: #e2e8f0; margin-bottom: 8px; }
+  .drop p { color: #94a3b8; font-size: 13px; }
+  input[type=file] { display: none; }
+  .btn {
+    background: #2563eb; color: white; border: none;
+    padding: 10px 20px; border-radius: 6px; font-weight: 600;
+    cursor: pointer; font-size: 14px; margin-top: 12px;
+  }
+  .btn:hover { background: #1d4ed8; }
+  .btn:disabled { background: #475569; cursor: not-allowed; }
+  .btn.success { background: #16a34a; }
+  .btn.success:hover:not(:disabled) { background: #15803d; }
+  .log {
+    background: #0b1220; border: 1px solid #334155;
+    border-radius: 6px; padding: 12px;
+    font-family: Consolas, monospace; font-size: 12px;
+    max-height: 350px; overflow-y: auto;
+    white-space: pre-wrap; color: #cbd5e1;
+  }
+  .log .ok { color: #4ade80; }
+  .log .warn { color: #fbbf24; }
+  .log .err { color: #f87171; }
+  .log .info { color: #60a5fa; }
+  .log .dim { color: #64748b; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+  .stat {
+    background: #0b1220; border: 1px solid #334155;
+    border-radius: 8px; padding: 12px; text-align: center;
+  }
+  .stat .label { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: .5px; }
+  .stat .val { font-size: 22px; font-weight: 700; color: #60a5fa; margin-top: 4px; }
+  .stat .sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid #334155; }
+  th { color: #94a3b8; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: .5px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .progress-wrap {
+    background: #0b1220; border-radius: 6px;
+    overflow: hidden; height: 22px; margin-top: 10px;
+    border: 1px solid #334155; position: relative;
+  }
+  .progress-bar {
+    height: 100%; background: linear-gradient(90deg, #2563eb, #60a5fa);
+    width: 0%; transition: width .15s;
+  }
+  .progress-label {
+    position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 600; color: white; z-index: 1;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+  }
+  .mem-note { font-size: 11px; color: #94a3b8; margin-top: 6px; }
+  .version-pill {
+    display: inline-block; background: #16a34a; color: white;
+    font-size: 10px; font-weight: 700; padding: 2px 8px;
+    border-radius: 10px; margin-left: 8px; vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⚙️ CRMG Dashboard · Excel → JS Converter <span class="version-pill">v2</span></h1>
+  <div class="subtitle">Chunked streaming processor · supports Executive Summary, Performance Trend, Region/Office, Task Performance, and Glossary dashboards.</div>
+
+  <div class="card">
+    <label for="fileInput" class="drop" id="drop">
+      <h2>📂 Drop your Excel file here</h2>
+      <p>or click to browse · supports .xlsx / .xls</p>
+      <input type="file" id="fileInput" accept=".xlsx,.xls">
+    </label>
+    <div class="progress-wrap" id="progWrap" style="display:none;">
+      <div class="progress-bar" id="progBar"></div>
+      <div class="progress-label" id="progLabel">0%</div>
+    </div>
+    <div class="mem-note" id="memNote"></div>
+    <button class="btn success" id="downloadBtn" disabled style="margin-top:16px;">⬇ Download data.js</button>
+  </div>
+
+  <div class="card" id="statsCard" style="display:none;">
+    <h3 style="color:#60a5fa;margin-bottom:12px;font-size:14px;">📊 Compression Stats</h3>
+    <div class="stats">
+      <div class="stat"><div class="label">Total Rows</div><div class="val" id="s_rows">—</div><div class="sub">kept</div></div>
+      <div class="stat"><div class="label">Output Size</div><div class="val" id="s_size">—</div><div class="sub" id="s_size_sub">KB</div></div>
+      <div class="stat"><div class="label">vs Excel</div><div class="val" id="s_ratio">—</div><div class="sub">smaller</div></div>
+      <div class="stat"><div class="label">Dict Entries</div><div class="val" id="s_dict">—</div><div class="sub">unique</div></div>
+    </div>
+    <table id="sheetTable" style="margin-top:16px;">
+      <thead><tr><th>Sheet</th><th class="num">Rows In</th><th class="num">Rows Kept</th><th class="num">Cols</th><th class="num">Est. Size</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3 style="color:#60a5fa;margin-bottom:12px;font-size:14px;">📝 Processing Log</h3>
+    <div class="log" id="log">Waiting for file...</div>
+  </div>
+</div>
+
+<script>
+// =========================================================================
+// COLUMN SCHEMAS v2 - adds Office + Task to Pending/Issue sheets
+// =========================================================================
+const SCHEMAS = {
+  report: {
+    sheetNames: ['Consolidated Report','Consolidated_Report','ConsolidatedReport'],
+    cols: {
+      dt:   ['Date'],
+      r:    ['Region'],
+      w:    ['Wave'],
+      t:    ['Task','Task Name'],
+      nwr:  ['New Work Received'],
+      wc:   ['Work Completed'],
+      dup:  ['Duplicate/Non Processable','Duplicate / Non Processable'],
+      pb:   ['Pending Baldwin'],
+      pic:  ['Pending Internal Clarification'],
+      prsp: ['Pending RSP Processing']
+    },
+    dictCols: ['r','w','t'],
+    dateCols: ['dt'],
+    numCols:  ['nwr','wc','dup','pb','pic','prsp']
+  },
+import: {
+    sheetNames: ['Consolidated_Import','Consolidated Import','ConsolidatedImport'],
+    cols: {
+      rdt: ['Email Received Date','Email Received Date (If received Manually, Date needs to be added)'],  // ← ADD THIS LINE
+      cdt: ['Completed Date'],
+      t:   ['Task Name'],
+      w:   ['Wave'],
+      r:   ['Region'],
+      o:   ['Office'],
+      tat: ['TAT Met'],
+      lob: ['# of LOBs Processed']
+    },
+    dictCols: ['t','w','r','o','tat'],
+    dateCols: ['rdt','cdt'],   // ← ADD 'rdt' HERE TOO
+    numCols:  ['lob']
+},
+pending: {
+  sheetNames: ['Consolidated_Pending','Consolidated Pending'],
+  cols: {
+    rdt: ['Received Date'],
+    pdt: ['Processed Date'],
+    ss:  ['Source Sheet'],
+    st:  ['Status'],
+    r:   ['Region'],
+    o:   ['Office','Branch'],
+    t:   ['Task Name'],
+    ic:  ['Issue Category','Reason Category']
+  },
+  dictCols: ['ss','st','r','o','t','ic'],
+  dateCols: ['rdt','pdt'],
+  numCols:  []
+},
+  issue: {
+    sheetNames: ['Issue Tracker','Issue Traccker','IssueTracker'],
+    cols: {
+      ldt: ['Log Date'],
+      ic:  ['Issue Category'],
+      t:   ['Task Name'],
+      r:   ['Region'],
+      o:   ['Office']
+    },
+    dictCols: ['ic','t','r','o'],
+    dateCols: ['ldt'],
+    numCols:  []
+  }
+};
+
+// All dict keys shared across sheets
+const SHARED_DICT_KEYS = ['r','w','t','tat','ic','ss','o','st'];
+
+// =========================================================================
+// UI HELPERS
+// =========================================================================
+const $ = id => document.getElementById(id);
+const logEl = $('log');
+function log(msg, cls='') {
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function clearLog() { logEl.innerHTML = ''; }
+function setProgress(pct, label) {
+  $('progWrap').style.display = 'block';
+  $('progBar').style.width = pct + '%';
+  $('progLabel').textContent = label || (pct.toFixed(0) + '%');
+}
+function hideProgress() { $('progWrap').style.display = 'none'; }
+function memInfo() {
+  if (performance.memory) {
+    const used = performance.memory.usedJSHeapSize / 1048576;
+    const limit = performance.memory.jsHeapSizeLimit / 1048576;
+    return `Memory: ${used.toFixed(0)}MB / ${limit.toFixed(0)}MB`;
+  }
+  return '';
+}
+function updateMem() { $('memNote').textContent = memInfo(); }
+
+const drop = $('drop');
+const fileInput = $('fileInput');
+['dragenter','dragover'].forEach(e => drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.add('hover');}));
+['dragleave','drop'].forEach(e => drop.addEventListener(e, ev=>{ev.preventDefault();drop.classList.remove('hover');}));
+drop.addEventListener('drop', ev => {
+  ev.preventDefault();
+  if (ev.dataTransfer.files.length) handleFile(ev.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+
+let generatedBlob = null;
+$('downloadBtn').onclick = () => {
+  if (!generatedBlob) return;
+  const url = URL.createObjectURL(generatedBlob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'data.js';
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+};
+
+// =========================================================================
+// CORE: DATE & DICT HELPERS
+// =========================================================================
+const EPOCH = new Date(2020, 0, 1).getTime();
+const DAY_MS = 86400000;
+
+function encodeDate(v) {
+  if (v == null || v === '') return -1;
+  let ms;
+  if (v instanceof Date) {
+    ms = v.getTime();
+  } else if (typeof v === 'number') {
+    if (v < 25569 || v > 80000) return -1;
+    ms = Math.round((v - 25569) * DAY_MS);
+  } else if (typeof v === 'string') {
+    const t = Date.parse(v);
+    if (isNaN(t)) return -1;
+    ms = t;
+  } else {
+    return -1;
+  }
+  if (isNaN(ms)) return -1;
+  const days = Math.floor((ms - EPOCH) / DAY_MS);
+  if (days < -1826 || days > 10958) return -1;
+  return days;
+}
+
+class Dict {
+  constructor() { this.map = new Map(); this.arr = []; }
+  add(v) {
+    if (v == null) v = '';
+    else if (typeof v !== 'string') v = String(v);
+    v = v.trim();
+    const existing = this.map.get(v);
+    if (existing !== undefined) return existing;
+    const idx = this.arr.length;
+    this.arr.push(v);
+    this.map.set(v, idx);
+    return idx;
+  }
+}
+
+function findColIdxFromRow(headerRow, candidates) {
+  for (const c of candidates) {
+    const target = c.toLowerCase();
+    for (let i = 0; i < headerRow.length; i++) {
+      const raw = headerRow[i];
+      if (raw == null) continue;
+      const s = String(raw).trim();
+      if (s.toLowerCase() === target) return i;
+      const nl = s.indexOf('\n');
+      if (nl > 0 && s.slice(0, nl).trim().toLowerCase() === target) return i;
+    }
+  }
+  return -1;
+}
+
+function findSheet(wb, candidates) {
+  const names = wb.SheetNames;
+  const lc = {};
+  names.forEach(n => lc[n.toLowerCase()] = n);
+  for (const c of candidates) {
+    if (lc[c.toLowerCase()]) return lc[c.toLowerCase()];
+  }
+  for (const c of candidates) {
+    const norm = c.toLowerCase().replace(/[^a-z0-9]/g,'');
+    for (const n of names) {
+      if (n.toLowerCase().replace(/[^a-z0-9]/g,'') === norm) return n;
+    }
+  }
+  return null;
+}
+
+function toNum(v) {
+  if (v == null || v === '') return 0;
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  const n = +v;
+  return isNaN(n) ? 0 : n;
+}
+
+function yieldToUI() { return new Promise(r => setTimeout(r, 0)); }
+
+// =========================================================================
+// DENSE / SPARSE sheet helpers
+// =========================================================================
+function readHeaderRow(sheet) {
+  if (sheet['!data'] && sheet['!data'][0]) {
+    return sheet['!data'][0].map(c => c ? (c.w ?? c.v) : null);
+  }
+  const ref = sheet['!ref'];
+  if (!ref) return [];
+  const range = XLSX.utils.decode_range(ref);
+  const headers = [];
+  for (let c = range.s.c; c <= range.e.c; c++) {
+    const addr = XLSX.utils.encode_cell({ r: range.s.r, c });
+    const cell = sheet[addr];
+    headers.push(cell ? (cell.w ?? cell.v) : null);
+  }
+  return headers;
+}
+
+function sheetRowCount(sheet) {
+  if (sheet['!data']) return sheet['!data'].length;
+  if (sheet['!ref']) return XLSX.utils.decode_range(sheet['!ref']).e.r + 1;
+  return 0;
+}
+
+function readRowDense(sheet, rowIdx, colIndexes) {
+  const data = sheet['!data'];
+  const row = data[rowIdx];
+  const out = new Array(colIndexes.length);
+  if (!row) { for (let i=0; i<colIndexes.length; i++) out[i]=null; return out; }
+  for (let i = 0; i < colIndexes.length; i++) {
+    const c = colIndexes[i];
+    if (c < 0) { out[i] = null; continue; }
+    const cell = row[c];
+    out[i] = cell == null ? null : cell.v;
+  }
+  return out;
+}
+
+function readRowSparse(sheet, rowIdx, colIndexes) {
+  const out = new Array(colIndexes.length);
+  for (let i = 0; i < colIndexes.length; i++) {
+    const c = colIndexes[i];
+    if (c < 0) { out[i] = null; continue; }
+    const addr = XLSX.utils.encode_cell({ r: rowIdx, c });
+    const cell = sheet[addr];
+    out[i] = cell == null ? null : cell.v;
+  }
+  return out;
+}
+
+// =========================================================================
+// MAIN
+// =========================================================================
+async function handleFile(file) {
+  clearLog();
+  $('downloadBtn').disabled = true;
+  $('statsCard').style.display = 'none';
+  generatedBlob = null;
+  hideProgress();
+
+  const t0 = performance.now();
+  const fileKB = file.size / 1024;
+  log(`📂 File: ${file.name} (${fileKB.toFixed(1)} KB = ${(fileKB/1024).toFixed(2)} MB)`, 'info');
+  updateMem();
+
+  log('⏳ Reading file into memory...', 'dim');
+  setProgress(5, 'Reading file...');
+  await yieldToUI();
+  const buf = await file.arrayBuffer();
+  log(`✓ File read (${(buf.byteLength/1048576).toFixed(2)} MB).`, 'ok');
+  updateMem();
+
+  log('⏳ Parsing workbook (dense mode)...', 'dim');
+  setProgress(15, 'Parsing workbook...');
+  await yieldToUI();
+  let wb;
+  try {
+    wb = XLSX.read(buf, {
+      type: 'array',
+      cellDates: true,
+      dense: true,
+      cellFormula: false,
+      cellHTML: false,
+      cellStyles: false,
+      bookDeps: false,
+      bookFiles: false,
+      bookProps: false,
+      bookSheets: false,
+      bookVBA: false
+    });
+  } catch (err) {
+    log(`✗ Failed to parse: ${err.message}`, 'err');
+    hideProgress();
+    return;
+  }
+  log(`✓ Workbook parsed. Sheets: ${wb.SheetNames.join(' | ')}`, 'ok');
+  updateMem();
+
+  const dicts = {};
+  SHARED_DICT_KEYS.forEach(k => dicts[k] = new Dict());
+  const output = { v: 2, epoch: '2020-01-01', s: {}, data: {} };
+  const sheetStats = [];
+  const sheetKeys = Object.keys(SCHEMAS);
+
+  const sheetProgressBase = 20;
+  const sheetProgressRange = 70;
+
+  for (let si = 0; si < sheetKeys.length; si++) {
+    const sheetKey = sheetKeys[si];
+    const schema = SCHEMAS[sheetKey];
+    const sheetProgressStart = sheetProgressBase + (si / sheetKeys.length) * sheetProgressRange;
+    const sheetProgressEnd   = sheetProgressBase + ((si+1) / sheetKeys.length) * sheetProgressRange;
+
+    const sheetName = findSheet(wb, schema.sheetNames);
+    const outKeys = Object.keys(schema.cols);
+    output.s[sheetKey] = outKeys;
+
+    if (!sheetName) {
+      log(`\n⚠ [${sheetKey}] Sheet not found. Tried: ${schema.sheetNames.join(', ')}`, 'warn');
+      output.data[sheetKey] = [];
+      sheetStats.push({ name: sheetKey, src: '—', rowsIn: 0, rowsKept: 0, cols: outKeys.length, size: 2 });
+      continue;
+    }
+
+    log(`\n▸ [${sheetKey}] Processing "${sheetName}"...`, 'info');
+    const sheet = wb.Sheets[sheetName];
+    const totalRows = sheetRowCount(sheet);
+    const dataRows = Math.max(0, totalRows - 1);
+    const useDense = !!sheet['!data'];
+    log(`  ${totalRows.toLocaleString()} total rows (${useDense ? 'dense' : 'sparse'} mode).`, 'dim');
+
+    const headers = readHeaderRow(sheet);
+    const colIndexes = outKeys.map(k => findColIdxFromRow(headers, schema.cols[k]));
+    const missing = outKeys.filter((k,i) => colIndexes[i] < 0);
+    const found = outKeys.filter((k,i) => colIndexes[i] >= 0);
+    if (missing.length) log(`  ⚠ Missing columns: ${missing.join(', ')}`, 'warn');
+    log(`  ✓ Mapped ${found.length}/${outKeys.length} columns: ${found.join(', ')}`, 'ok');
+
+    const dateMask = outKeys.map(k => schema.dateCols.includes(k));
+    const numMask  = outKeys.map(k => schema.numCols.includes(k));
+    const dictMask = outKeys.map(k => schema.dictCols.includes(k) ? dicts[k] : null);
+
+    const rows = [];
+    const CHUNK = 2000;
+    let kept = 0, skipped = 0;
+    const readRow = useDense ? readRowDense : readRowSparse;
+
+    for (let r = 1; r < totalRows; r += CHUNK) {
+      const end = Math.min(r + CHUNK, totalRows);
+      for (let i = r; i < end; i++) {
+        const raw = readRow(sheet, i, colIndexes);
+        let allEmpty = true;
+        for (let j = 0; j < raw.length; j++) {
+          if (raw[j] != null && raw[j] !== '') { allEmpty = false; break; }
+        }
+        if (allEmpty) { skipped++; continue; }
+
+        const outRow = new Array(outKeys.length);
+        let hasDate = false;
+        for (let j = 0; j < outKeys.length; j++) {
+          const v = raw[j];
+          if (dateMask[j]) {
+            const d = encodeDate(v);
+            if (d >= 0) hasDate = true;
+            outRow[j] = d;
+          } else if (numMask[j]) {
+            outRow[j] = toNum(v);
+          } else if (dictMask[j]) {
+            outRow[j] = dictMask[j].add(v);
+          } else {
+            outRow[j] = v == null ? '' : String(v);
+          }
+        }
+        if (hasDate) { rows.push(outRow); kept++; }
+        else skipped++;
+      }
+      const prog = sheetProgressStart + ((end - 1) / Math.max(1, dataRows)) * (sheetProgressEnd - sheetProgressStart);
+      setProgress(prog, `[${sheetKey}] ${(end-1).toLocaleString()} / ${dataRows.toLocaleString()}`);
+      updateMem();
+      await yieldToUI();
+    }
+
+    output.data[sheetKey] = rows;
+    const estSize = 20 * rows.length;
+    log(`  ✓ Kept ${kept.toLocaleString()}, skipped ${skipped.toLocaleString()}.`, 'ok');
+    sheetStats.push({ name: sheetKey, src: sheetName, rowsIn: dataRows, rowsKept: kept, cols: outKeys.length, size: estSize });
+
+    delete wb.Sheets[sheetName];
+  }
+
+  output.d = {};
+  SHARED_DICT_KEYS.forEach(k => output.d[k] = dicts[k].arr);
+
+  setProgress(92, 'Serializing...');
+  await yieldToUI();
+  log(`\n⏳ Serializing output...`, 'dim');
+  const jsonStr = JSON.stringify(output);
+  log(`✓ Serialized: ${(jsonStr.length/1024).toFixed(1)} KB JSON.`, 'ok');
+
+  setProgress(97, 'Building blob...');
+  await yieldToUI();
+  const header =
+`/* ============================================================
+   CRMG Dashboard Data (v2)
+   Generated: ${new Date().toISOString()}
+   Source:    ${file.name}
+   Schema v${output.v} | Epoch: ${output.epoch}
+   Supports:  Executive Summary, Performance Trend,
+              Region/Office, Task Performance, Glossary
+   ============================================================ */
+window.DASHBOARD_DATA = `;
+  generatedBlob = new Blob([header, jsonStr, ';\n'], { type: 'application/javascript' });
+
+  const outputKB = generatedBlob.size / 1024;
+  const totalRowsKept = sheetStats.reduce((a,b) => a + b.rowsKept, 0);
+  const totalDict = SHARED_DICT_KEYS.reduce((a,k) => a + dicts[k].arr.length, 0);
+  const ratioPct = (1 - generatedBlob.size / file.size) * 100;
+
+  $('s_rows').textContent = totalRowsKept.toLocaleString();
+  if (outputKB < 1024) { $('s_size').textContent = outputKB.toFixed(1); $('s_size_sub').textContent = 'KB'; }
+  else { $('s_size').textContent = (outputKB/1024).toFixed(2); $('s_size_sub').textContent = 'MB'; }
+  $('s_ratio').textContent = ratioPct.toFixed(0) + '%';
+  $('s_dict').textContent = totalDict.toLocaleString();
+  const tbody = $('sheetTable').querySelector('tbody');
+  tbody.innerHTML = '';
+  sheetStats.forEach(s => {
+    tbody.innerHTML += `<tr>
+      <td><strong>${s.name}</strong> <span style="color:#64748b;">· ${s.src}</span></td>
+      <td class="num">${s.rowsIn.toLocaleString()}</td>
+      <td class="num">${s.rowsKept.toLocaleString()}</td>
+      <td class="num">${s.cols}</td>
+      <td class="num">${(s.size/1024).toFixed(1)} KB</td>
+    </tr>`;
+  });
+  $('statsCard').style.display = 'block';
+
+  setProgress(100, 'Done ✓');
+  const elapsed = (performance.now() - t0) / 1000;
+  log(`\n✅ COMPLETE in ${elapsed.toFixed(1)}s`, 'ok');
+  log(`   Output: ${outputKB.toFixed(1)} KB (source ${(file.size/1024).toFixed(1)} KB → ${ratioPct.toFixed(0)}% smaller)`, 'ok');
+  log(`   Dict sizes: ${SHARED_DICT_KEYS.map(k => `${k}=${dicts[k].arr.length}`).join(', ')}`, 'info');
+  log(`\n👉 Click "Download data.js" to save the output.`, 'info');
+  updateMem();
+  $('downloadBtn').disabled = false;
+
+  wb = null;
+}
+</script>
+</body>
+</html>
